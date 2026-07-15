@@ -26,6 +26,7 @@ typedef NS_ENUM(NSUInteger, LogLevel) {
 @property(nonatomic) NSUInteger mTotalFeeds;
 @property(nonatomic) NSUInteger mLastLowBufferFeed;
 @property(nonatomic) NSUInteger mLastZeroFeed;
+@property(nonatomic) NSUInteger mFramesRendered;
 @property(nonatomic) bool mDidSetup;
 @property(nonatomic) BOOL mIsAppActive;
 @property(nonatomic) BOOL mAllowBackgroundAudio;
@@ -45,6 +46,7 @@ typedef NS_ENUM(NSUInteger, LogLevel) {
     instance.mFeedThreshold = 8000;
     instance.mTotalFeeds = 0;
     instance.mLastLowBufferFeed = 0;
+    instance.mFramesRendered = 0;
     instance.mLastZeroFeed = 0;
     instance.mDidSetup = false;
     instance.mIsAppActive = true;
@@ -133,6 +135,11 @@ typedef NS_ENUM(NSUInteger, LogLevel) {
             // cleanup
             if (_mAudioUnit != nil) {
                 [self cleanup];
+            }
+
+            // fresh playback clock for position()
+            @synchronized (self.mSamples) {
+                self.mFramesRendered = 0;
             }
 
             // create
@@ -245,6 +252,25 @@ typedef NS_ENUM(NSUInteger, LogLevel) {
 
             result(@YES);
         }
+        else if ([@"flush" isEqualToString:call.method])
+        {
+            // Drop everything buffered but not yet rendered. The render callback
+            // simply finds an empty buffer on its next pass and outputs silence;
+            // playback resumes seamlessly with the next feed.
+            @synchronized (self.mSamples) {
+                [self.mSamples setLength:0];
+            }
+            result(@YES);
+        }
+        else if ([@"position" isEqualToString:call.method])
+        {
+            // Frames actually rendered to the hardware since setup (playback clock).
+            NSUInteger frames;
+            @synchronized (self.mSamples) {
+                frames = self.mFramesRendered;
+            }
+            result(@(frames));
+        }
         else if ([@"setFeedThreshold" isEqualToString:call.method])
         {
             NSDictionary *args = (NSDictionary*)call.arguments;
@@ -341,6 +367,9 @@ static OSStatus RenderCallback(void *inRefCon,
         // pop front bytes
         NSRange range = NSMakeRange(0, bytesToCopy);
         [instance.mSamples replaceBytesInRange:range withBytes:NULL length:0];
+
+        // playback clock for position()
+        instance.mFramesRendered += bytesToCopy / (instance.mNumChannels * sizeof(short));
 
         // grab shared data
         remainingFrames = [instance.mSamples length] / (instance.mNumChannels * sizeof(short));

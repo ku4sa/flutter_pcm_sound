@@ -102,6 +102,20 @@ class FlutterPcmSound {
     return await _invokeMethod('feed', {'buffer': buffer.bytes.buffer.asUint8List()});
   }
 
+  /// Drop all buffered-but-unplayed samples, including the platform-side
+  /// queue. Playback continues seamlessly with the next [feed]. Use on
+  /// pause/seek so stale audio stops immediately instead of draining.
+  static Future<void> flush() async {
+    return await _invokeMethod('flush');
+  }
+
+  /// Number of frames actually rendered to the hardware since [setup].
+  /// This is the playback clock: `position() / sampleRate` seconds of audio
+  /// have been heard. Returns 0 before setup.
+  static Future<int> position() async {
+    return await _invokeMethod('position') ?? 0;
+  }
+
   /// set the threshold at which we call the
   /// feed callback. i.e. if we have less than X
   /// queued frames, the feed callback will be invoked

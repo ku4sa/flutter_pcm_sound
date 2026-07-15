@@ -184,6 +184,34 @@ public class FlutterPcmSoundPlugin implements
                     result.success(true);
                     break;
                 }
+                case "flush": {
+                    if (mAudioTrack == null) {
+                        result.success(true);
+                        break;
+                    }
+                    // Drop everything queued but not yet written, then discard what
+                    // AudioTrack itself buffered. flush() is only honoured while the
+                    // track is paused/stopped; a possible in-flight WRITE_BLOCKING on
+                    // the playback thread returns early on pause() and loses at most
+                    // one MAX_FRAMES_PER_BUFFER chunk — which is stale audio anyway.
+                    synchronized (mSamples) {
+                        mSamples.clear();
+                    }
+                    mAudioTrack.pause();
+                    mAudioTrack.flush();
+                    mAudioTrack.play();
+                    result.success(true);
+                    break;
+                }
+                case "position": {
+                    // Frames rendered since setup. getPlaybackHeadPosition wraps as a
+                    // signed int32 (~13h at 48 kHz) — mask to keep it monotonic.
+                    long frames = (mAudioTrack != null)
+                        ? (mAudioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL)
+                        : 0;
+                    result.success(frames);
+                    break;
+                }
                 case "setFeedThreshold": {
                     long feedThreshold = ((Number) call.argument("feed_threshold")).longValue();
 
